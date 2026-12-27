@@ -13,6 +13,13 @@
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 #---------------------------------------------------------------------------------
+# PC preview does not need the PS3 toolchain at all.
+ifeq ($(MAKECMDGOALS),preview)
+.PHONY: preview
+preview:
+	@bash tools/build_preview.sh build-preview
+else
+#---------------------------------------------------------------------------------
 PS3DEV   ?= /usr/local/ps3dev
 PSL1GHT  ?= $(PS3DEV)
 export PS3DEV
@@ -80,7 +87,7 @@ export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
 
 export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib) $(LIBPSL1GHT_LIB)
 
-.PHONY: all $(BUILD) clean pkg run preview
+.PHONY: all $(BUILD) clean pkg run
 
 all: $(BUILD)
 
@@ -99,9 +106,6 @@ run: $(BUILD)
 pkg: $(BUILD)
 	@$(MAKE) --no-print-directory $(OUTPUT).pkg
 
-preview:
-	@sh tools/build_preview.sh build-preview
-
 #---------------------------------------------------------------------------------
 else
 #---------------------------------------------------------------------------------
@@ -113,6 +117,8 @@ $(OUTPUT).elf: $(OFILES)
 
 -include $(DEPENDS)
 
+#---------------------------------------------------------------------------------
+endif
 #---------------------------------------------------------------------------------
 endif
 #---------------------------------------------------------------------------------
