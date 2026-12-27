@@ -7,7 +7,7 @@
 typedef struct _cairo cairo_t;
 
 #define APP_NAME       "PS Cloud"
-#define APP_VERSION    "1.0.0"
+#define APP_VERSION    "1.0.1"
 #define APP_BUILD_DATE "2026-12-27"
 
 #define UI_W 1280
