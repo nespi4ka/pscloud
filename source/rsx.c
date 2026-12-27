@@ -121,13 +121,21 @@ int rsx_init(RsxState *st)
     if (videoGetResolution(state.displayMode.resolution, &res) != 0) goto fail;
 
     memset(&vcfg, 0, sizeof(vcfg));
-    vcfg.resolution = state.displayMode.resolution;
     vcfg.format = VIDEO_BUFFER_FORMAT_XRGB;
-    vcfg.pitch = res.width * 4;
     vcfg.aspect = state.displayMode.aspect;
 
+    /* The UI assets are authored at 1280x720.  Ask for 720p first (the PS3
+     * scaler handles the TV output); fall back to the current mode if the
+     * display rejects it. */
     wait_rsx_idle();
-    if (videoConfigure(0, &vcfg, NULL, 0) != 0) goto fail;
+    vcfg.resolution = VIDEO_RESOLUTION_720;
+    vcfg.pitch = 1280 * 4;
+    if (videoConfigure(0, &vcfg, NULL, 0) != 0) {
+        printf("[rsx] 720p rejected, using current mode\n");
+        vcfg.resolution = state.displayMode.resolution;
+        vcfg.pitch = res.width * 4;
+        if (videoConfigure(0, &vcfg, NULL, 0) != 0) goto fail;
+    }
     if (videoGetState(0, 0, &state) != 0) goto fail;
     if (videoGetResolution(state.displayMode.resolution, &res) != 0) goto fail;
 
@@ -143,6 +151,8 @@ int rsx_init(RsxState *st)
 
     if (!make_buffer(&st->buf[0], w, h, 0)) goto fail;
     if (!make_buffer(&st->buf[1], w, h, 1)) goto fail;
+    memset(st->buf[0].ptr, 0, (size_t)w * (size_t)h * 4);
+    memset(st->buf[1].ptr, 0, (size_t)w * (size_t)h * 4);
 
     st->context = g_ctx;
     st->current = 0;

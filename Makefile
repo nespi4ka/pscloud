@@ -13,11 +13,15 @@
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 #---------------------------------------------------------------------------------
-# PC preview does not need the PS3 toolchain at all.
+# PC preview and asset baking do not need the PS3 toolchain at all.
 ifeq ($(MAKECMDGOALS),preview)
 .PHONY: preview
 preview:
 	@bash tools/build_preview.sh build-preview
+else ifeq ($(MAKECMDGOALS),assets)
+.PHONY: assets
+assets:
+	@bash tools/bake_assets.sh
 else
 #---------------------------------------------------------------------------------
 PS3DEV   ?= /usr/local/ps3dev
@@ -68,7 +72,7 @@ export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
 export DEPSDIR  := $(CURDIR)/$(BUILD)
 export BUILDDIR := $(CURDIR)/$(BUILD)
 
-CFILES   := $(filter-out pc_preview.c preview_net.c,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))))
+CFILES   := $(filter-out ui_static.c bake_assets.c pc_preview.c preview_net.c,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))))
 CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 BINFILES := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 

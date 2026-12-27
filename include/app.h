@@ -7,7 +7,7 @@
 typedef struct _cairo cairo_t;
 
 #define APP_NAME       "PS Cloud"
-#define APP_VERSION    "1.0.1"
+#define APP_VERSION    "1.0.2"
 #define APP_BUILD_DATE "2026-12-27"
 
 #define UI_W 1280
@@ -150,5 +150,6 @@ void ui_shutdown(void);
 void ui_tick(uint64_t now_ms);
 void ui_draw(cairo_t *cr, int w, int h, uint64_t now_ms);
 void ui_input(unsigned int pressed, int stick_x, int stick_y);
+int  ui_should_redraw(void);
 
 #endif

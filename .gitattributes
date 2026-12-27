@@ -1,6 +1,7 @@
 * text=auto eol=lf
 *.png binary
 *.ttf binary
+*.raw binary
 *.pkg binary
 *.self binary
 *.elf binary
