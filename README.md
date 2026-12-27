@@ -2,10 +2,11 @@
 
 **Нативный homebrew-лаунчер для PlayStation 3: VK Cloud Gaming и Яндекс Игромир в одном приложении.**
 
+[![Build](https://github.com/nespi4ka/pscloud/actions/workflows/build.yml/badge.svg)](https://github.com/nespi4ka/pscloud/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/nespi4ka/pscloud)](https://github.com/nespi4ka/pscloud/releases/latest)
 [![PS3](https://img.shields.io/badge/PlayStation-3-003791?logo=playstation&logoColor=white)](#)
 [![PSL1GHT](https://img.shields.io/badge/PSL1GHT-homebrew-2F8CFF)](#)
 [![License](https://img.shields.io/badge/license-MIT-3DDC97)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0-FF4B3D)](CHANGELOG.md)
 
 ![Главный экран PS Cloud](docs/screenshots/home.png)
 
@@ -70,7 +71,7 @@ VK Cloud Gaming и Яндекс Игромир — облачные сервис
 
 ## Установка
 
-1. Скачайте `pscloud.pkg` со страницы [Releases](../../releases/latest).
+1. Скачайте [`pscloud.pkg`](https://github.com/nespi4ka/pscloud/releases/latest/download/pscloud.pkg) со страницы [Releases](https://github.com/nespi4ka/pscloud/releases/latest).
 2. Скопируйте файл на USB-накопитель (FAT32) или передайте на PS3 любым удобным способом.
 3. Установите пакет через **Package Manager** (CFW) или **PS3HEN → Package Manager**.
 4. Запустите **PS Cloud** из колонки **Сеть** в XMB.
