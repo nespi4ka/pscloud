@@ -107,7 +107,9 @@ jobs:
           path: dist/screenshots
 
       - name: Pack preview screenshots
-        run: (cd dist/screenshots && zip -qr ../PSCloud-preview.zip .)
+        run: |
+          (cd dist/screenshots && zip -qr ../PSCloud-preview.zip .)
+          cp dist/pscloud.pkg "dist/pscloud-${GITHUB_REF_NAME#v}.pkg"
 
       - name: Publish release
         env:
@@ -115,6 +117,7 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" \
             dist/pscloud.pkg \
+            "dist/pscloud-${GITHUB_REF_NAME#v}.pkg" \
             dist/pscloud.self \
             dist/pscloud.fake.self \
             dist/PSCloud-preview.zip \
