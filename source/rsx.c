@@ -1,4 +1,13 @@
-/* Minimal two-buffer RSX display setup for the PS Cloud Cairo UI. */
+/* PS Cloud - two-buffer RSX display setup.
+ *
+ * The flip handshake follows the pattern proven on real PS3 hardware:
+ *   videoConfigure(..., blocking=1) -> wait until video state is ready ->
+ *   wait for RSX idle -> allocate buffers -> set target 0;
+ *   each present: wait for the previous flip, reset status, queue flip,
+ *   flush, queue wait-flip, switch target to the other buffer.
+ * Staying in the mode already chosen by the XMB avoids a mode switch at
+ * startup; 1080p and other modes are handled by the UI scaler.
+ */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +30,25 @@ static gcmContextData *g_ctx;
 static u32 g_depth_pitch;
 static u32 g_depth_offset;
 static u32 g_label_val = 1;
+static int g_first_flip = 1;
+
+static void video_wait_ready(const char *what)
+{
+    videoState st;
+    int i;
+
+    /* 2 seconds ceiling; a real mode change takes a few hundred ms. */
+    for (i = 0; i < 200; i++) {
+        if (videoGetState(0, 0, &st) != 0) return;
+        /* 2 = preparing (SDK), 3 = busy (PSL1GHT header): wait for both. */
+        if (st.state != 2 && st.state != 3) {
+            if (i) plog("[rsx] video ready after %d ms (%s, state=%u)", i * 10, what, (unsigned)st.state);
+            return;
+        }
+        usleep(10000);
+    }
+    plog("[rsx] video still busy after 2 s (%s, state=%u)", what, (unsigned)st.state);
+}
 
 static void wait_flip(void)
 {
@@ -32,18 +60,6 @@ static void wait_flip(void)
             break;
         }
     }
-    gcmResetFlipStatus();
-}
-
-static int flip_buffer(int id)
-{
-    if (gcmSetFlip(g_ctx, id) == 0) {
-        rsxFlushBuffer(g_ctx);
-        gcmSetWaitFlip(g_ctx);
-        return 1;
-    }
-    plog("[rsx] gcmSetFlip failed for buffer %d", id);
-    return 0;
 }
 
 static void wait_rsx_idle(void)
@@ -72,6 +88,7 @@ static int make_buffer(RsxBuffer *b, int w, int h, int id)
         return 0;
     }
     if (gcmSetDisplayBuffer(id, b->offset, pitch, (u16)w, (u16)h) != 0) {
+        plog("[rsx] gcmSetDisplayBuffer(%d) failed", id);
         rsxFree(b->ptr);
         b->ptr = NULL;
         return 0;
@@ -100,7 +117,7 @@ static void set_target(RsxBuffer *b)
     sf.colorPitch[1] = 64;
     sf.colorPitch[2] = 64;
     sf.colorPitch[3] = 64;
-    sf.depthFormat = GCM_SURFACE_ZETA_Z16;
+    sf.depthFormat = GCM_SURFACE_ZETA_Z24S8;
     sf.depthLocation = GCM_LOCATION_RSX;
     sf.depthOffset = g_depth_offset;
     sf.depthPitch = g_depth_pitch;
@@ -126,10 +143,13 @@ int rsx_init(RsxState *st)
     if (!st->host_addr) return -1;
 
     if (rsxInit(&g_ctx, CB_SIZE, HOST_SIZE, st->host_addr) != 0 || !g_ctx) {
+        plog("[rsx] rsxInit failed");
         free(st->host_addr);
+        st->host_addr = NULL;
         return -1;
     }
 
+    video_wait_ready("at start");
     if (videoGetState(0, 0, &state) != 0) goto fail;
     if (videoGetResolution(state.displayMode.resolution, &res) != 0) goto fail;
 
@@ -139,38 +159,41 @@ int rsx_init(RsxState *st)
     vcfg.pitch = res.width * 4;
     vcfg.aspect = state.displayMode.aspect;
 
-    /* Stay in the display mode chosen by the XMB / user.  Forcing another
-     * resolution here can black-screen some TVs, so non-720p modes are
-     * handled by the UI scaler instead. */
     wait_rsx_idle();
-    if (videoConfigure(0, &vcfg, NULL, 0) != 0) {
+    /* blocking=1: do not touch RSX/framebuffers while the video engine is
+     * still reconfiguring (this was the cause of black screens at 1080p). */
+    if (videoConfigure(0, &vcfg, NULL, 1) != 0) {
         plog("[rsx] videoConfigure failed (res=%d)", vcfg.resolution);
         goto fail;
     }
+    video_wait_ready("after configure");
+    wait_rsx_idle();
+
     if (videoGetState(0, 0, &state) != 0) goto fail;
     if (videoGetResolution(state.displayMode.resolution, &res) != 0) goto fail;
-
     w = res.width;
     h = res.height;
-    plog("[rsx] mode resId=%d -> %dx%d", vcfg.resolution, w, h);
+    if (!w || !h) goto fail;
+    plog("[rsx] mode resId=%d -> %dx%d", state.displayMode.resolution, w, h);
 
     gcmSetFlipMode(GCM_FLIP_VSYNC);
     g_depth_pitch = (u32)w * 4;
-    depth = (unsigned int *)rsxMemalign(64, (size_t)g_depth_pitch * (size_t)h * 2);
+    depth = (unsigned int *)rsxMemalign(64, (size_t)g_depth_pitch * (size_t)h);
     if (!depth) goto fail;
     if (rsxAddressToOffset(depth, &g_depth_offset) != 0) goto fail;
-    gcmResetFlipStatus();
 
     if (!make_buffer(&st->buf[0], w, h, 0)) goto fail;
     if (!make_buffer(&st->buf[1], w, h, 1)) goto fail;
     memset(st->buf[0].ptr, 0, (size_t)w * (size_t)h * 4);
     memset(st->buf[1].ptr, 0, (size_t)w * (size_t)h * 4);
 
+    gcmResetFlipStatus();
     st->context = g_ctx;
     st->current = 0;
     st->ready = 1;
+    g_first_flip = 1;
+    set_target(&st->buf[0]);
     plog("[rsx] display %dx%d ready", w, h);
-    flip_buffer(st->buf[1].id);
     return 0;
 
 fail:
@@ -186,26 +209,35 @@ fail:
 
 void rsx_begin_frame(RsxState *st)
 {
-    set_target(&st->buf[st->current]);
-    wait_flip();
+    /* The render target for this frame was selected at init / after the
+     * previous flip; nothing to do here. */
+    (void)st;
 }
 
 void rsx_present(RsxState *st)
 {
-    flip_buffer(st->buf[st->current].id);
+    RsxBuffer *cur = &st->buf[st->current];
+
+    if (!g_first_flip) wait_flip();
+    gcmResetFlipStatus();
+
+    if (gcmSetFlip(g_ctx, cur->id) == 0) {
+        rsxFlushBuffer(g_ctx);
+        gcmSetWaitFlip(g_ctx);
+    } else {
+        plog("[rsx] gcmSetFlip failed for buffer %d", cur->id);
+        rsxFlushBuffer(g_ctx);
+    }
+
     st->current ^= 1;
+    set_target(&st->buf[st->current]);
+    g_first_flip = 0;
 }
 
 void rsx_shutdown(RsxState *st)
 {
     if (!st->ready) return;
     gcmSetWaitFlip(g_ctx);
-    for (int i = 0; i < 2; i++) {
-        if (st->buf[i].ptr) {
-            rsxFree(st->buf[i].ptr);
-            st->buf[i].ptr = NULL;
-        }
-    }
     rsxFinish(g_ctx, 1);
     g_ctx = NULL;
     free(st->host_addr);
