@@ -72,7 +72,7 @@ export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
 export DEPSDIR  := $(CURDIR)/$(BUILD)
 export BUILDDIR := $(CURDIR)/$(BUILD)
 
-CFILES   := $(filter-out ui_static.c bake_assets.c pc_preview.c preview_net.c,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))))
+CFILES   := $(filter-out ui_static.c bake_assets.c pc_preview.c pc_runtime_preview.c preview_net.c,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))))
 CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 BINFILES := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 

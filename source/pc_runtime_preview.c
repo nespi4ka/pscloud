@@ -27,10 +27,10 @@ static void setup_online(void)
     g_app.overlay = OVERLAY_NONE;
 }
 
-static int render(const char *name, const char *outdir)
+static int render_sized(const char *name, const char *outdir, int w, int h)
 {
     char path[1024];
-    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 720);
+    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
     cairo_t *cr = cairo_create(surf);
     cairo_font_options_t *fo = cairo_font_options_create();
     cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
@@ -39,7 +39,7 @@ static int render(const char *name, const char *outdir)
     cairo_set_font_options(cr, fo);
     cairo_font_options_destroy(fo);
 
-    ui_draw(cr, 1280, 720, (uint64_t)(uint32_t)app_now_ms());
+    ui_draw(cr, w, h, (uint64_t)(uint32_t)app_now_ms());
 
     snprintf(path, sizeof(path), "%s/%s.png", outdir, name);
     cairo_surface_write_to_png(surf, path);
@@ -49,18 +49,24 @@ static int render(const char *name, const char *outdir)
     return 0;
 }
 
+static int render(const char *name, const char *outdir)
+{
+    return render_sized(name, outdir, 1280, 720);
+}
+
 int main(int argc, char **argv)
 {
     const char *outdir = argc > 1 ? argv[1] : "build-preview";
     if (font_init() != 0) return 1;
     if (ui_preview_load_assets("data") != 0) return 1;
 
-    /* Home, VK selected, VK ok / Yandex error */
+    /* Home, VK selected, VK ok / Yandex error (also test the 1080p scaler path) */
     ui_init();
     setup_online();
     g_app.selected = SVC_VK;
     g_app.probe[SVC_YANDEX].state = PROBE_FAIL_TCP;
     render("runtime_home_vk", outdir);
+    render_sized("runtime_home_vk_1080", outdir, 1920, 1080);
 
     /* Home, Yandex selected, webMAN missing */
     ui_init();

@@ -12,6 +12,7 @@
 
 #include "app.h"
 #include "font.h"
+#include "log.h"
 #include "rsx.h"
 
 SYS_PROCESS_PARAM(1001, 0x100000)
@@ -78,46 +79,81 @@ static unsigned int read_pad(int *stick_x, int *stick_y)
     return raw;
 }
 
+static void draw_frame(RsxState *rsx, cairo_font_options_t *fo, uint64_t now)
+{
+    int fw = rsx->buf[rsx->current].width;
+    int fh = rsx->buf[rsx->current].height;
+    cairo_surface_t *surf;
+    cairo_t *cr;
+
+    rsx_begin_frame(rsx);
+    surf = cairo_image_surface_create_for_data((unsigned char *)rsx->buf[rsx->current].ptr,
+                                               CAIRO_FORMAT_RGB24, fw, fh, fw * 4);
+    if (surf && cairo_surface_status(surf) == CAIRO_STATUS_SUCCESS) {
+        cr = cairo_create(surf);
+        if (cr) {
+            cairo_set_font_options(cr, fo);
+            ui_draw(cr, fw, fh, now);
+            cairo_destroy(cr);
+        }
+    }
+    if (surf) cairo_surface_destroy(surf);
+    rsx_present(rsx);
+}
+
 int main(int argc, char **argv)
 {
     RsxState rsx;
     unsigned int prev_raw = 0;
     cairo_font_options_t *fo;
+    s32 pad_ret;
+    int frame_no = 0;
 
     (void)argc;
     (void)argv;
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("[pscloud] " APP_NAME " " APP_VERSION " starting\n");
+    plog_init();
+    plog("PS Cloud " APP_VERSION " starting");
 
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sysutil_callback, NULL);
 
     if (rsx_init(&rsx) != 0) {
-        printf("[pscloud] rsx_init failed\n");
+        plog("rsx_init failed, exiting");
+        plog_close();
         sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
         return 1;
     }
     if (font_init() != 0) {
-        printf("[pscloud] font_init failed\n");
+        plog("font_init failed, exiting");
         rsx_shutdown(&rsx);
+        plog_close();
         sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
         return 1;
     }
+    plog("fonts loaded");
 
-    ioPadInit(7);
+    pad_ret = ioPadInit(7);
+    plog("ioPadInit -> 0x%08x", (unsigned)pad_ret);
     ui_init();
-    app_net_init();
 
     fo = cairo_font_options_create();
     cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
     cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_NONE);
     cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
 
+    /* First frame is presented BEFORE network initialization, so a slow or
+     * stuck network stack can never leave the screen black. */
+    draw_frame(&rsx, fo, app_now_ms());
+    frame_no++;
+    plog("first frame presented");
+
+    app_net_init();
+    plog("network init done");
+
     while (g_running && !g_app.exit_requested) {
         unsigned int raw, pressed;
         int sx = 0, sy = 0;
         uint64_t now;
-        cairo_surface_t *surf;
-        cairo_t *cr;
 
         sysUtilCheckCallback();
         app_net_poll();
@@ -128,7 +164,11 @@ int main(int argc, char **argv)
         raw = read_pad(&sx, &sy);
         pressed = raw & ~prev_raw;
         prev_raw = raw;
-        if (pressed) ui_input(pressed, sx, sy);
+        if (pressed) {
+            plog("input 0x%x (screen=%d selected=%d overlay=%d)",
+                 pressed, g_app.screen, g_app.selected, g_app.overlay);
+            ui_input(pressed, sx, sy);
+        }
         if (g_app.exit_requested || !g_running) break;
 
         if (!ui_should_redraw()) {
@@ -136,27 +176,14 @@ int main(int argc, char **argv)
             continue;
         }
 
-        {
-            int fw = rsx.buf[rsx.current].width;
-            int fh = rsx.buf[rsx.current].height;
-            rsx_begin_frame(&rsx);
-            surf = cairo_image_surface_create_for_data((unsigned char *)rsx.buf[rsx.current].ptr,
-                                                       CAIRO_FORMAT_RGB24,
-                                                       fw, fh, fw * 4);
-            if (surf && cairo_surface_status(surf) == CAIRO_STATUS_SUCCESS) {
-                cr = cairo_create(surf);
-                if (cr) {
-                    cairo_set_font_options(cr, fo);
-                    ui_draw(cr, fw, fh, now);
-                    cairo_destroy(cr);
-                }
-            }
-            if (surf) cairo_surface_destroy(surf);
-            rsx_present(&rsx);
-        }
+        draw_frame(&rsx, fo, now);
+        frame_no++;
+        plog("frame %d: screen=%d selected=%d overlay=%d net=%d webman=%d launch=%d",
+             frame_no, g_app.screen, g_app.selected, g_app.overlay,
+             g_app.net_state, g_app.webman_state, g_app.launch_state);
     }
 
-    printf("[pscloud] exiting\n");
+    plog("exiting after %d frame(s)", frame_no);
     cairo_font_options_destroy(fo);
     app_net_shutdown();
     ioPadEnd();
@@ -164,5 +191,6 @@ int main(int argc, char **argv)
     font_shutdown();
     rsx_shutdown(&rsx);
     sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
+    plog_close();
     return 0;
 }

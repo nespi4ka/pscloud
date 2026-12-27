@@ -18,6 +18,7 @@
 #include <arpa/inet.h>
 
 #include "app.h"
+#include "log.h"
 
 #define THREAD_STACK 0x20000
 #define PROBE_TIMEOUT_MS 5000
@@ -121,6 +122,7 @@ static void probe_worker(void *arg)
     if (pr->attempt == attempt) {
         snprintf(pr->ip, sizeof(pr->ip), "%s", inet_ntoa(ia));
         pr->state = PROBE_TCP;
+        plog("probe[%d] dns ok: %s", idx, pr->ip);
     }
 
     s = netSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -131,7 +133,10 @@ static void probe_worker(void *arg)
     make_sockaddr(&sa, addr, 443);
     ok = net_connect_poll(s, &sa, PROBE_TIMEOUT_MS);
     netClose(s);
-    if (pr->attempt == attempt) pr->state = ok ? PROBE_OK : PROBE_FAIL_TCP;
+    if (pr->attempt == attempt) {
+        pr->state = ok ? PROBE_OK : PROBE_FAIL_TCP;
+        plog("probe[%d] tcp 443 %s", idx, ok ? "ok" : "failed");
+    }
 
 done:
     g_active_workers--;
@@ -260,9 +265,11 @@ static void webman_worker(void *arg)
         if (found_port) {
             g_app.webman_port = found_port;
             g_app.webman_state = WEBMAN_READY;
+            plog("webMAN ready on port %d", found_port);
         } else {
             g_app.webman_port = 80;
             g_app.webman_state = WEBMAN_MISSING;
+            plog("webMAN not found on ports 80/8080");
         }
     }
     g_active_workers--;
@@ -301,7 +308,7 @@ int app_net_webman_open(const char *url)
              "User-Agent: PSCloud/" APP_VERSION "\r\n"
              "Connection: close\r\n\r\n",
              url);
-    printf("[webman] opening via port %d: %s\n", port, url);
+    plog("webman open via port %d: %s", port, url);
     return webman_send_request(port, req, 0, NULL, 0);
 }
 
@@ -320,8 +327,8 @@ void app_net_init(void)
     g_last_auto_ms = 0;
 
     ret = netInitialize();
+    plog("netInitialize -> 0x%08x", (unsigned)ret);
     if (ret < 0) {
-        printf("[net] netInitialize failed: 0x%08x\n", (unsigned)ret);
         g_app.net_state = NET_OFFLINE;
         return;
     }
@@ -329,7 +336,7 @@ void app_net_init(void)
     if (netCtlInit() == 0) {
         g_netctl_inited = 1;
     } else {
-        printf("[net] netCtlInit failed\n");
+        plog("netCtlInit failed");
     }
     g_app.net_state = NET_UNKNOWN;
     g_app.webman_state = WEBMAN_UNKNOWN;
@@ -372,10 +379,11 @@ void app_net_poll(void)
     if (state != g_last_net_state) {
         g_last_net_state = state;
         g_app.net_state = state;
-        printf("[net] link state -> %d\n", state);
+        plog("link state -> %d (iface=%s ip=%s)", state, g_app.iface, g_app.ip);
 
         if (state == NET_ONLINE) {
             update_net_info();
+            plog("network online: iface=%s ip=%s", g_app.iface, g_app.ip);
             g_last_auto_ms = now;
             app_net_request_probes();
             app_net_request_webman();

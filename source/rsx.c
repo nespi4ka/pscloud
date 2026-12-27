@@ -11,6 +11,7 @@
 #include <sysutil/video.h>
 
 #include "rsx.h"
+#include "log.h"
 
 #define CB_SIZE   0x100000
 #define HOST_SIZE (32 * 1024 * 1024)
@@ -23,7 +24,14 @@ static u32 g_label_val = 1;
 
 static void wait_flip(void)
 {
-    while (gcmGetFlipStatus() != 0) usleep(200);
+    int guard = 0;
+    while (gcmGetFlipStatus() != 0) {
+        usleep(200);
+        if (++guard > 10000) { /* ~2 s safety net against a lost flip */
+            plog("[rsx] wait_flip timeout");
+            break;
+        }
+    }
     gcmResetFlipStatus();
 }
 
@@ -34,16 +42,21 @@ static int flip_buffer(int id)
         gcmSetWaitFlip(g_ctx);
         return 1;
     }
+    plog("[rsx] gcmSetFlip failed for buffer %d", id);
     return 0;
 }
 
 static void wait_rsx_idle(void)
 {
-    rsxSetWriteBackendLabel(g_ctx, LABEL_IDX, g_label_val);
-    rsxSetWaitLabel(g_ctx, LABEL_IDX, g_label_val);
-    g_label_val++;
+    /* Same two-label handshake as the PSL1GHT samples: queue write+wait for
+     * N, queue write N+1, flush, and wait until the RSX has reached N+1. */
+    u32 v1 = g_label_val++;
+    u32 v2 = g_label_val++;
+    rsxSetWriteBackendLabel(g_ctx, LABEL_IDX, v1);
+    rsxSetWaitLabel(g_ctx, LABEL_IDX, v1);
+    rsxSetWriteBackendLabel(g_ctx, LABEL_IDX, v2);
     rsxFlushBuffer(g_ctx);
-    while (*(vu32 *)gcmGetLabelAddress(LABEL_IDX) != g_label_val - 1) usleep(30);
+    while (*(vu32 *)gcmGetLabelAddress(LABEL_IDX) != v2) usleep(30);
 }
 
 static int make_buffer(RsxBuffer *b, int w, int h, int id)
@@ -121,26 +134,25 @@ int rsx_init(RsxState *st)
     if (videoGetResolution(state.displayMode.resolution, &res) != 0) goto fail;
 
     memset(&vcfg, 0, sizeof(vcfg));
+    vcfg.resolution = state.displayMode.resolution;
     vcfg.format = VIDEO_BUFFER_FORMAT_XRGB;
+    vcfg.pitch = res.width * 4;
     vcfg.aspect = state.displayMode.aspect;
 
-    /* The UI assets are authored at 1280x720.  Ask for 720p first (the PS3
-     * scaler handles the TV output); fall back to the current mode if the
-     * display rejects it. */
+    /* Stay in the display mode chosen by the XMB / user.  Forcing another
+     * resolution here can black-screen some TVs, so non-720p modes are
+     * handled by the UI scaler instead. */
     wait_rsx_idle();
-    vcfg.resolution = VIDEO_RESOLUTION_720;
-    vcfg.pitch = 1280 * 4;
     if (videoConfigure(0, &vcfg, NULL, 0) != 0) {
-        printf("[rsx] 720p rejected, using current mode\n");
-        vcfg.resolution = state.displayMode.resolution;
-        vcfg.pitch = res.width * 4;
-        if (videoConfigure(0, &vcfg, NULL, 0) != 0) goto fail;
+        plog("[rsx] videoConfigure failed (res=%d)", vcfg.resolution);
+        goto fail;
     }
     if (videoGetState(0, 0, &state) != 0) goto fail;
     if (videoGetResolution(state.displayMode.resolution, &res) != 0) goto fail;
 
     w = res.width;
     h = res.height;
+    plog("[rsx] mode resId=%d -> %dx%d", vcfg.resolution, w, h);
 
     gcmSetFlipMode(GCM_FLIP_VSYNC);
     g_depth_pitch = (u32)w * 4;
@@ -157,11 +169,12 @@ int rsx_init(RsxState *st)
     st->context = g_ctx;
     st->current = 0;
     st->ready = 1;
-    printf("[rsx] display %dx%d\n", w, h);
+    plog("[rsx] display %dx%d ready", w, h);
     flip_buffer(st->buf[1].id);
     return 0;
 
 fail:
+    plog("[rsx] init failed");
     if (g_ctx) {
         rsxFinish(g_ctx, 0);
         g_ctx = NULL;
