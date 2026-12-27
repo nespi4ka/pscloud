@@ -172,7 +172,7 @@ int main(int argc, char **argv)
         if (g_app.exit_requested || !g_running) break;
 
         if (!ui_should_redraw()) {
-            usleep(8000);
+            usleep(12000);
             continue;
         }
 

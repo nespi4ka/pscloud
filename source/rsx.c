@@ -130,13 +130,39 @@ static void set_target(RsxBuffer *b)
     rsxSetSurface(g_ctx, &sf);
 }
 
+static s32 configure_mode(u8 res_id, u8 aspect, u32 pitch)
+{
+    videoConfiguration vcfg;
+
+    memset(&vcfg, 0, sizeof(vcfg));
+    vcfg.resolution = res_id;
+    vcfg.format = VIDEO_BUFFER_FORMAT_XRGB;
+    vcfg.pitch = pitch;
+    vcfg.aspect = aspect;
+
+    wait_rsx_idle();
+    /* blocking=1: do not touch RSX/framebuffers while the video engine is
+     * still reconfiguring (this was the cause of black screens at 1080p). */
+    s32 rval = videoConfigure(0, &vcfg, NULL, 1);
+    if (rval != 0) {
+        plog("[rsx] videoConfigure(res=%u) failed: 0x%08x", (unsigned)res_id, (unsigned)rval);
+        return rval;
+    }
+    video_wait_ready("after configure");
+    wait_rsx_idle();
+    return 0;
+}
+
 int rsx_init(RsxState *st)
 {
     videoState state;
-    videoConfiguration vcfg;
     videoResolution res;
     unsigned int *depth;
     int w, h;
+    u8 cur_res, cur_aspect;
+    u32 cur_pitch;
+    s32 avail720;
+    int configured = 0;
 
     memset(st, 0, sizeof(*st));
     st->host_addr = memalign(1024 * 1024, HOST_SIZE);
@@ -152,29 +178,34 @@ int rsx_init(RsxState *st)
     video_wait_ready("at start");
     if (videoGetState(0, 0, &state) != 0) goto fail;
     if (videoGetResolution(state.displayMode.resolution, &res) != 0) goto fail;
+    cur_res = state.displayMode.resolution;
+    cur_aspect = state.displayMode.aspect;
+    cur_pitch = (u32)res.width * 4;
 
-    memset(&vcfg, 0, sizeof(vcfg));
-    vcfg.resolution = state.displayMode.resolution;
-    vcfg.format = VIDEO_BUFFER_FORMAT_XRGB;
-    vcfg.pitch = res.width * 4;
-    vcfg.aspect = state.displayMode.aspect;
-
-    wait_rsx_idle();
-    /* blocking=1: do not touch RSX/framebuffers while the video engine is
-     * still reconfiguring (this was the cause of black screens at 1080p). */
-    if (videoConfigure(0, &vcfg, NULL, 1) != 0) {
-        plog("[rsx] videoConfigure failed (res=%d)", vcfg.resolution);
-        goto fail;
+    /* The UI is authored at 1280x720 and copies the base image straight into
+     * the framebuffer in that mode.  Ask the video engine for 720p (blocking
+     * and fully waited, so it is safe at 1080p); the PS3/TV scaler handles
+     * the TV output.  If 720p is unavailable, stay in the XMB mode and let
+     * the UI scale in software. */
+    avail720 = videoGetResolutionAvailability(0, VIDEO_RESOLUTION_720, VIDEO_ASPECT_AUTO, 0);
+    plog("[rsx] current resId=%u (%ux%u), 720p available=%d", (unsigned)cur_res, res.width, res.height, (int)avail720);
+    if (avail720 == 1) {
+        if (configure_mode(VIDEO_RESOLUTION_720, VIDEO_ASPECT_AUTO, 1280 * 4) == 0) {
+            configured = 1;
+            plog("[rsx] switched to 720p for fast direct rendering");
+        }
     }
-    video_wait_ready("after configure");
-    wait_rsx_idle();
+    if (!configured) {
+        if (configure_mode(cur_res, cur_aspect, cur_pitch) != 0) goto fail;
+    }
 
     if (videoGetState(0, 0, &state) != 0) goto fail;
     if (videoGetResolution(state.displayMode.resolution, &res) != 0) goto fail;
     w = res.width;
     h = res.height;
     if (!w || !h) goto fail;
-    plog("[rsx] mode resId=%d -> %dx%d", state.displayMode.resolution, w, h);
+    plog("[rsx] mode resId=%u -> %dx%d (%s)", (unsigned)state.displayMode.resolution, w, h,
+         (w == 1280 && h == 720) ? "direct" : "scaled");
 
     gcmSetFlipMode(GCM_FLIP_VSYNC);
     g_depth_pitch = (u32)w * 4;

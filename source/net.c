@@ -179,8 +179,18 @@ void app_net_request_probes(void)
 /* ------------------------------------------------------------------ */
 
 static const unsigned short k_webman_ports[WEBMAN_PORTS] = { 80, 8080 };
+static u32 g_webman_addr;       /* address where webMAN answered (loopback or own IP) */
+static u64 g_last_poll_ms;
 
-static int webman_send_request(int port, const char *request, int wait_reply,
+static u32 own_ip_addr(void)
+{
+    struct in_addr ia;
+    memset(&ia, 0, sizeof(ia));
+    if (g_app.ip[0] && inet_pton(AF_INET, g_app.ip, &ia) == 1) return ia.s_addr;
+    return 0;
+}
+
+static int webman_send_request(u32 addr, int port, const char *request, int wait_reply,
                                char *reply, size_t reply_size)
 {
     int s = -1;
@@ -195,7 +205,7 @@ static int webman_send_request(int port, const char *request, int wait_reply,
     s = netSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s < 0) return 0;
 
-    make_sockaddr(&sa, htonl(0x7F000001u), port); /* 127.0.0.1 */
+    make_sockaddr(&sa, addr, port);
     if (!net_connect_poll(s, &sa, 600)) {
         netClose(s);
         return 0;
@@ -243,33 +253,49 @@ static void webman_worker(void *arg)
     NetJob *job = (NetJob *)arg;
     int seq = job->seq;
     int found_port = 0;
+    u32 found_addr = 0;
     char reply[128];
+    u32 addrs[2];
+    int naddrs = 0;
+    static const char req[] =
+        "GET / HTTP/1.0\r\n"
+        "Host: 127.0.0.1\r\n"
+        "User-Agent: PSCloud/" APP_VERSION "\r\n"
+        "Connection: close\r\n\r\n";
 
-    for (int i = 0; i < WEBMAN_PORTS; i++) {
-        unsigned short port = k_webman_ports[i];
-        static const char req[] =
-            "HEAD / HTTP/1.0\r\n"
-            "Host: 127.0.0.1\r\n"
-            "User-Agent: PSCloud/" APP_VERSION "\r\n"
-            "Connection: close\r\n\r\n";
-        if (g_app.net_state != NET_ONLINE) break;
-        if (webman_send_request(port, req, 1, reply, sizeof(reply))) {
-            if (strncmp(reply, "HTTP/", 5) == 0) {
-                found_port = port;
-                break;
+    /* Loopback first; some PS3 network setups only reach the local server
+     * through the console's LAN address, so try that as well. */
+    addrs[naddrs++] = htonl(0x7F000001u);
+    {
+        u32 own = own_ip_addr();
+        if (own && own != addrs[0]) addrs[naddrs++] = own;
+    }
+
+    for (int a = 0; a < naddrs && !found_port; a++) {
+        for (int i = 0; i < WEBMAN_PORTS; i++) {
+            unsigned short port = k_webman_ports[i];
+            if (g_app.net_state != NET_ONLINE) break;
+            if (webman_send_request(addrs[a], port, req, 1, reply, sizeof(reply))) {
+                if (strncmp(reply, "HTTP/", 5) == 0) {
+                    found_port = port;
+                    found_addr = addrs[a];
+                    break;
+                }
             }
         }
     }
 
     if (g_webman_seq == seq) {
         if (found_port) {
+            g_webman_addr = found_addr;
             g_app.webman_port = found_port;
             g_app.webman_state = WEBMAN_READY;
-            plog("webMAN ready on port %d", found_port);
+            plog("webMAN ready on %s:%d", found_addr == htonl(0x7F000001u) ? "127.0.0.1" : g_app.ip, found_port);
         } else {
+            g_webman_addr = 0;
             g_app.webman_port = 80;
             g_app.webman_state = WEBMAN_MISSING;
-            plog("webMAN not found on ports 80/8080");
+            plog("webMAN not found on ports 80/8080 (loopback and %s)", g_app.ip[0] ? g_app.ip : "own IP");
         }
     }
     g_active_workers--;
@@ -301,6 +327,10 @@ int app_net_webman_open(const char *url)
 {
     char req[768];
     int port = g_app.webman_port ? g_app.webman_port : 80;
+    u32 own = own_ip_addr();
+    u32 tries[2];
+    int ntries = 0;
+    int ok;
 
     snprintf(req, sizeof(req),
              "GET /browser.ps3?%s HTTP/1.0\r\n"
@@ -308,8 +338,16 @@ int app_net_webman_open(const char *url)
              "User-Agent: PSCloud/" APP_VERSION "\r\n"
              "Connection: close\r\n\r\n",
              url);
-    plog("webman open via port %d: %s", port, url);
-    return webman_send_request(port, req, 0, NULL, 0);
+    tries[ntries++] = g_webman_addr ? g_webman_addr : htonl(0x7F000001u);
+    if (own && own != tries[0]) tries[ntries++] = own;
+
+    for (int i = 0; i < ntries; i++) {
+        plog("webman open via %s:%d: %s",
+             tries[i] == htonl(0x7F000001u) ? "127.0.0.1" : g_app.ip, port, url);
+        ok = webman_send_request(tries[i], port, req, 0, NULL, 0);
+        if (ok) return 1;
+    }
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -323,8 +361,10 @@ void app_net_init(void)
     memset(g_webman_jobs, 0, sizeof(g_webman_jobs));
     memset(g_job_slot, 0, sizeof(g_job_slot));
     g_webman_seq = 0;
+    g_webman_addr = 0;
     g_last_net_state = -1;
     g_last_auto_ms = 0;
+    g_last_poll_ms = 0;
 
     ret = netInitialize();
     plog("netInitialize -> 0x%08x", (unsigned)ret);
@@ -366,6 +406,11 @@ void app_net_poll(void)
     int state;
     uint64_t now = app_now_ms();
 
+    /* Poll the link every 500 ms instead of every frame: netCtl is a syscall
+     * and the main loop polls pad input much more often. */
+    if (g_last_poll_ms && now - g_last_poll_ms < 500ull) return;
+    g_last_poll_ms = now;
+
     if (!g_netctl_inited || netCtlGetState(&st) != 0) {
         /* Without netCtl we cannot tell the link state; keep whatever we had. */
         if (g_app.net_state == NET_UNKNOWN) g_app.net_state = NET_OFFLINE;
@@ -398,7 +443,7 @@ void app_net_poll(void)
                 }
             }
         }
-    } else if (state == NET_ONLINE && now - g_last_auto_ms > 15000ull) {
+    } else if (state == NET_ONLINE && now - g_last_auto_ms > 60000ull) {
         g_last_auto_ms = now;
         app_net_request_probes();
         app_net_request_webman();

@@ -88,8 +88,9 @@ static const unsigned char *const k_assets[ASSET_COUNT] = {
 };
 #endif
 
-/* Composition buffer used only when the framebuffer is not 1280x720. */
-static unsigned int g_canvas[ASSET_W * ASSET_H] __attribute__((aligned(128)));
+/* Composition buffer used only when the framebuffer is not 1280x720
+ * (allocated on demand, so the normal 720p path does not reserve 3.7 MB). */
+static unsigned int *g_canvas;
 static volatile int g_dirty = 1;
 static int g_stick_latch = 0;
 
@@ -675,6 +676,8 @@ void ui_draw(cairo_t *cr, int w, int h, uint64_t now_ms)
         cairo_restore(cr);
     } else {
         /* Fallback for non-720p modes: compose at 720p, then scale. */
+        if (!g_canvas) g_canvas = (unsigned int *)malloc(ASSET_BYTES);
+        if (!g_canvas) return;
         cairo_surface_t *canvas_surf = cairo_image_surface_create_for_data(
             (unsigned char *)g_canvas, CAIRO_FORMAT_RGB24, ASSET_W, ASSET_H, ASSET_W * 4);
         cairo_t *cc = cairo_create(canvas_surf);
