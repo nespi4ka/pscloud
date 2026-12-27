@@ -1,0 +1,124 @@
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PS3DEV_VERSION: nightly-2026-12-18
+  PS3DEV_URL: https://github.com/ps3dev/ps3dev/releases/download/nightly-2026-12-18/ps3dev-linux-X64.tar.gz
+
+jobs:
+  ps3:
+    name: PS3 package
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl file python3 unzip zip
+
+      - name: Install ps3dev toolchain
+        run: |
+          curl -fsSL --retry 3 -o /tmp/ps3dev.tar.gz "$PS3DEV_URL"
+          sudo tar -xzf /tmp/ps3dev.tar.gz -C /usr/local
+          echo "PS3DEV=/usr/local/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=/usr/local/ps3dev" >> "$GITHUB_ENV"
+          echo "/usr/local/ps3dev/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/ps3dev/ppu/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/ps3dev/spu/bin" >> "$GITHUB_PATH"
+          /usr/local/ps3dev/ppu/bin/ppu-gcc --version | head -1
+
+      - name: Build
+        run: |
+          make -j"$(nproc)"
+          make pkg
+
+      - name: Assemble artifacts
+        run: |
+          mkdir -p dist
+          cp pscloud.pkg dist/pscloud.pkg
+          cp pscloud.self dist/pscloud.self
+          cp pscloud.fake.self dist/pscloud.fake.self
+          (cd dist && sha256sum pscloud.pkg pscloud.self pscloud.fake.self > SHA256SUMS.txt)
+          ls -lh dist
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pscloud-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+
+  preview:
+    name: UI preview
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install preview dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libcairo2-dev libfreetype-dev
+
+      - name: Render screens
+        run: make preview
+
+      - name: Upload preview screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: pscloud-preview-${{ github.sha }}
+          path: build-preview/*.png
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ps3, preview]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download PS3 package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pscloud-${{ github.sha }}
+          path: dist
+
+      - name: Download preview artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pscloud-preview-${{ github.sha }}
+          path: dist/screenshots
+
+      - name: Pack preview screenshots
+        run: (cd dist/screenshots && zip -qr ../PSCloud-preview.zip .)
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/pscloud.pkg \
+            dist/pscloud.self \
+            dist/pscloud.fake.self \
+            dist/PSCloud-preview.zip \
+            dist/SHA256SUMS.txt \
+            --title "PS Cloud ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --verify-tag

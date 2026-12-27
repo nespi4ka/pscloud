@@ -1,0 +1,175 @@
+# PS Cloud
+
+**Нативный homebrew-лаунчер для PlayStation 3: VK Cloud Gaming и Яндекс Игромир в одном приложении.**
+
+[![PS3](https://img.shields.io/badge/PlayStation-3-003791?logo=playstation&logoColor=white)](#)
+[![PSL1GHT](https://img.shields.io/badge/PSL1GHT-homebrew-2F8CFF)](#)
+[![License](https://img.shields.io/badge/license-MIT-3DDC97)](LICENSE)
+[![Version](https://img.shields.io/badge/version-1.0.0-FF4B3D)](CHANGELOG.md)
+
+![Главный экран PS Cloud](docs/screenshots/home.png)
+
+## Что это
+
+PS Cloud — приложение для PS3 (CFW/HEN), которое собирает два облачных игровых сервиса в один аккуратный интерфейс:
+
+- **VK Cloud Gaming** — `https://cloud.vkplay.ru/`
+- **Яндекс Игромир** — `https://igromir.yandex.ru/play/`
+
+Приложение умеет:
+
+- показывать состояние сети PS3 (Ethernet / Wi‑Fi, IP-адрес);
+- проверять DNS и доступность TCP-порта 443 обоих сервисов;
+- определять, запущен ли локальный веб-сервер **webMAN MOD**;
+- отправлять выбранный URL в браузер PS3 через webMAN MOD (`/browser.ps3?<url>`);
+- показывать QR-код для открытия сервиса на телефоне или ПК;
+- объяснять ограничения сервисов прямо в экране «Справка».
+
+## Важно: это лаунчер, а не стриминговый клиент
+
+VK Cloud Gaming и Яндекс Игромир — облачные сервисы, которые работают в **современном браузере** с WebRTC и требуют:
+
+- Chrome 109+ / Edge 109+ / Яндекс Браузер 23+ (для Игромира);
+- Chrome / Edge / Safari (для VK Cloud Gaming);
+- стабильное подключение (для Игромира — от 30 Мбит/с).
+
+Штатный браузер PlayStation 3 этим требованиям **не соответствует**, поэтому полноценно играть в облаке прямо на PS3 нельзя. PS Cloud:
+
+1. запускает браузер консоли с нужным адресом (если установлен webMAN MOD с включённым веб-сервером);
+2. показывает QR-код, по которому сервис открывается на поддерживаемом устройстве — телефоне или ПК;
+3. честно предупреждает об ограничении на экране справки.
+
+Если вам нужен именно нативный стриминговый клиент, это отдельная большая задача (WebRTC, H.264/Opus, протоколы авторизации и ввода каждого сервиса). Для xCloud подобные проекты существуют — например, [GR33N](https://github.com/actuallyniaxx/GR33N), — но готового открытого клиента VK Cloud Gaming / Игромира для PS3 на момент создания приложения не было.
+
+## Возможности
+
+| Экран | Что показывает |
+|---|---|
+| Главный | Карточки VK Cloud Gaming и Яндекс Игромир, статус сети, статус webMAN, доступность сервисов |
+| Сервис | Проверка сети, DNS, TCP 443 и webMAN, требования сервиса, QR-код, кнопка запуска |
+| Справка | Как работает запуск, ограничения сервисов, запасной вариант с QR-кодом |
+| Результат запуска | Подтверждение отправки команды или понятная ошибка, если webMAN не найден |
+
+Дополнительно:
+
+- интерфейс на русском языке, шрифт Golos Text (OFL) с кириллицей;
+- рендеринг через Cairo + FreeType, вывод на экран через RSX (PSL1GHT);
+- масштабирование под фактическое разрешение PS3 (480p / 576p / 720p / 1080p);
+- управление DualShock 3: крестовина, левый стик, ✕, ○, △, □;
+- корректный выход в XMB по ○ или через системное меню PS.
+
+## Скриншоты
+
+| | |
+|---|---|
+| ![Выбран Яндекс Игромир](docs/screenshots/home_yandex.png) | ![Страница VK Cloud Gaming](docs/screenshots/detail_vk.png) |
+| ![Страница Яндекс Игромир](docs/screenshots/detail_yandex.png) | ![Справка](docs/screenshots/help.png) |
+| ![Ошибка запуска без webMAN](docs/screenshots/launch_error.png) | ![Запуск браузера](docs/screenshots/launch_ok.png) |
+
+Скриншоты сделаны тем же самым UI-кодом через PC-превью (`make preview`).
+
+## Установка
+
+1. Скачайте `pscloud.pkg` со страницы [Releases](../../releases/latest).
+2. Скопируйте файл на USB-накопитель (FAT32) или передайте на PS3 любым удобным способом.
+3. Установите пакет через **Package Manager** (CFW) или **PS3HEN → Package Manager**.
+4. Запустите **PS Cloud** из колонки **Сеть** в XMB.
+
+Требования:
+
+- PS3 с CFW или HEN (целевая прошивка — 3.55+, сборка под 4.xx CFW/HEN);
+- **webMAN MOD** (полная версия) с включённым локальным веб-сервером на порту 80 (при необходимости приложение проверяет также порт 8080);
+- подключение к сети;
+- DualShock 3 / Sixaxis.
+
+> Пакет `pscloud.pkg` — homebrew-пакет PSL1GHT (fake-signed / NPDRM), не подписан Sony. Устанавливайте только на консоль с CFW/HEN.
+
+## Управление
+
+| Кнопка | Главный экран | Экран сервиса | Справка / диалог |
+|---|---|---|---|
+| ← → или левый стик | Выбор сервиса | — | — |
+| ✕ | Открыть сервис | Запустить в браузере PS3 / повторить | Закрыть / повторить |
+| ○ | Выход в XMB | Назад | Закрыть / назад |
+| △ | Справка | Справка | Закрыть |
+| □ | Обновить проверки | Обновить проверки | — |
+| Start | — | Запустить | — |
+
+## Как происходит запуск
+
+1. Приложение проверяет, отвечает ли локальный webMAN MOD (`HEAD /` на `127.0.0.1:80`, затем `127.0.0.1:8080`).
+2. По нажатию «Запустить в браузере PS3» отправляется запрос:
+
+   ```http
+   GET /browser.ps3?https://cloud.vkplay.ru/ HTTP/1.0
+   Host: 127.0.0.1
+   ```
+
+3. webMAN MOD вызывает `game_plugin->wakeupWithGameExit(url, 1)`: игра закрывается, XMB открывает браузер с переданным адресом.
+4. Если webMAN не найден или не принял команду, приложение показывает диалог с объяснением и предлагает QR-код для телефона/ПК.
+
+## Сборка из исходников
+
+Нужен [ps3dev](https://github.com/ps3dev/ps3dev) (toolchain + PSL1GHT + portlibs с Cairo/FreeType). В репозитории проверена сборка с `nightly-2026-12-18`.
+
+```bash
+export PS3DEV=/usr/local/ps3dev
+export PSL1GHT=$PS3DEV
+export PATH=$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin
+
+make -j$(nproc)   # pscloud.elf, pscloud.self, pscloud.fake.self
+make pkg          # pscloud.pkg и pscloud.gnpdrm.pkg
+```
+
+Проверка на реальной консоли не выполнялась. Сборка и упаковка проходят успешно; UI проверен через PC-превью.
+
+### PC-превью
+
+Тот же код интерфейса (`source/ui.c`, `source/font.c`, `source/services.c`) можно собрать под Linux с Cairo и FreeType и отрендерить все экраны в PNG:
+
+```bash
+sudo apt-get install build-essential libcairo2-dev libfreetype-dev pkg-config
+make preview
+# результат: build-preview/*.png
+```
+
+### CI и релизы
+
+GitHub Actions (`.github/workflows/build.yml`):
+
+- собирает `pscloud.pkg`, `pscloud.self`, `pscloud.fake.self` и `SHA256SUMS.txt`;
+- публикует артефакт сборки;
+- при пуше тега вида `v*` создаёт GitHub Release и прикрепляет к нему файлы.
+
+## Структура репозитория
+
+```text
+source/          main.c, ui.c, net.c, rsx.c, font.c, services.c
+include/         app.h, font.h, rsx.h, qr_data.h
+data/            статические начертания Golos Text (400–800)
+pkgfiles/        ICON0.PNG, PIC0.PNG, PIC1.PNG для XMB
+tools/           gen_qr.py, gen_xmb.py, build_preview.sh
+docs/screenshots/ превью интерфейса
+sfo.xml          PARAM.SFO (категория CB — колонка «Сеть»)
+Makefile         сборка PSL1GHT и пакета
+.github/         workflow сборки и релиза
+```
+
+## Проверка и ограничения
+
+- Сборка `pscloud.pkg` проверена с ps3dev `nightly-2026-12-18` (GCC 13.2.0, PSL1GHT, Cairo, FreeType).
+- UI проверен рендерингом в 1280×720 и 1920×1080 на PC-превью.
+- На реальной PS3 приложение не запускалось; возможны особенности конкретной сборки webMAN MOD или прошивки.
+- Запуск возможен только при установленном webMAN MOD с локальным веб-сервером. Без него доступен только QR-код.
+- Адреса сервисов и требования взяты с официальных страниц на декабрь 2026 года и могут измениться.
+- Приложение не заменяет браузер: оно только открывает нужный сайт в браузере PS3.
+
+## Лицензии и благодарности
+
+- Код PS Cloud — [MIT](LICENSE).
+- Шрифт **Golos Text** — SIL Open Font License 1.1, см. [LICENSES/OFL-GolosText.txt](LICENSES/OFL-GolosText.txt).
+- [PSL1GHT](https://github.com/ps3dev/PSL1GHT) — MIT.
+- [Cairo](https://www.cairographics.org/), [FreeType](https://freetype.org/), [Pixman](https://pixman.org/), [libpng](http://www.libpng.org/), [zlib](https://zlib.net/) — их соответствующие лицензии.
+- Идея и технические детали запуска браузера через webMAN MOD — [webMAN MOD](https://github.com/aldostools/webMAN-MOD).
+
+PS Cloud — неофициальный проект. Он не связан с VK, Яндексом, Sony Interactive Entertainment или командой webMAN MOD. VK Cloud Gaming, VK Play, Яндекс Игромир, PlayStation и PS3 — товарные знаки их правообладателей.

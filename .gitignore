@@ -1,0 +1,21 @@
+# Build output
+/build/
+/build-preview/
+/dist/
+*.elf
+*.self
+*.pkg
+*.gnpdrm.pkg
+*.map
+*.o
+*.d
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
